@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mag ik hier vliegen?</title>
+<meta name="claude:search" content="Dronecheck voor Nederland: kies een plek op de kaart, via je locatie of een lijst, beantwoord een paar vragen en krijg ja, ja met voorwaarden of nee. Gebaseerd op het officiële zonebestand, met verbodsgebieden op de kaart. Lijkt op een no-fly-zone-checker of vliegkaart voor hobbydrones.">
+<link rel="stylesheet" href="leaflet.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#F3F6F9,#0E1620);--card:light-dark(#FFFFFF,#16212D);--ink:light-dark(#0F1B2A,#E8EEF4);--mut:light-dark(#44586C,#A9B8C7);--line:light-dark(#D6DEE6,#2A3846);--acc:light-dark(#1F5FD1,#7FA8F0);--ok:#1E7B4B;--warn:#B45309;--no:#B42318}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:'Space Grotesk',Inter,sans-serif;line-height:1.1;margin:0}
+h1{font-size:30px}h2{font-size:20px}
+main{max-width:1100px;margin:0 auto;padding:16px;display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){main{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);align-items:start}#head{grid-column:1/-1}}
+#head{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:end;justify-content:space-between}
+.chip{font-size:13px;color:var(--mut);background:var(--card);border:1px solid var(--line);border-radius:99px;padding:6px 12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;display:grid;gap:12px}
+#map{height:min(58vh,460px);border-radius:12px;background:light-dark(#E6ECF1,#1B2733)}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+button,select,input{font:inherit;font-size:16px}
+button{min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 14px;font-weight:600;cursor:pointer}
+button.pri{background:var(--acc);border-color:var(--acc);color:light-dark(#fff,#0E1620)}
+select,input[type=text]{min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 10px;flex:1 1 160px}
+input[type=datetime-local]{min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 10px}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+label{display:flex;gap:10px;align-items:center;min-height:36px}
+input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc)}
+input[type=range]{width:100%;accent-color:var(--acc);min-height:32px}
+.small{font-size:13px;color:var(--mut)}
+#place{font-size:14px;color:var(--mut)}
+#verdict{border-radius:14px;padding:16px;color:#fff;display:grid;gap:4px}
+#verdict b{font-family:'Space Grotesk',Inter,sans-serif;font-size:28px;line-height:1.1}
+ul{margin:0;padding-left:20px}
+#reasons{list-style:none;padding:0;display:grid;gap:8px}
+#reasons li{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:15px}
+.dot{flex:none;width:12px;height:12px;border-radius:6px;margin-top:6px}
+.leaflet-container{font:inherit;background:#CFE0EC}
+.town{background:transparent;border:0;box-shadow:none;font-size:12px;font-weight:600;color:#24364A;padding:0}
+.town::before{display:none}
+#msg{font-size:14px;color:var(--warn);min-height:0}
+a{color:var(--acc)}
+</style>
+</head>
+<body>
+<main>
+  <div id="head">
+    <div style="display:grid;gap:4px">
+      <h1>Mag ik hier vliegen?</h1>
+      <div class="small">Kies een plek, beantwoord de vragen, en je ziet meteen of het mag.</div>
+    </div>
+    <div class="chip">DJI Lito X1 · C0 · open categorie A1</div>
+  </div>
+
+  <section class="card" aria-labelledby="h-waar">
+    <h2 id="h-waar">1. Waar?</h2>
+    <div class="row">
+      <button class="pri" id="gps" type="button">Gebruik mijn locatie</button>
+      <select id="town" aria-label="Kies een plaats">
+        <option value="">Kies een plaats…</option>
+      </select>
+    </div>
+    <div id="msg" role="status"></div>
+    <div id="map" role="application" aria-label="Kaart. Tik om een plek te kiezen."></div>
+    <div id="place">Tik op de kaart om een plek te kiezen.</div>
+    <div class="row">
+      <input type="text" id="coords" inputmode="decimal" placeholder="Of plak coördinaten, bv. 52.0575, 4.4931" aria-label="Coördinaten">
+      <button type="button" id="go">Zoek</button>
+    </div>
+    <div class="small">Rood = verboden voor jou. Oranje = alleen met toestemming of onder voorwaarden. Groen omlijnd = CTR zone 3, hier mag je tot 120 m.</div>
+  </section>
+
+  <div style="display:grid;gap:16px">
+    <section class="card" aria-labelledby="h-vragen">
+      <h2 id="h-vragen">2. Een paar vragen</h2>
+      <div>
+        <label for="h" style="justify-content:space-between"><span>Hoe hoog wil je?</span><b id="hv">50 m</b></label>
+        <input type="range" id="h" min="10" max="120" step="5" value="50">
+      </div>
+      <div class="row" style="align-items:center">
+        <span>Wanneer?</span>
+        <select id="whenmode" aria-label="Wanneer"><option value="now">Nu</option><option value="pick">Kies datum en tijd</option></select>
+        <input type="datetime-local" id="when" aria-label="Datum en tijd" hidden>
+      </div>
+      <fieldset style="border:0;padding:0;margin:0;display:grid;gap:2px">
+        <legend style="margin-bottom:4px">Wat is er in de buurt?</legend>
+        <label><input type="checkbox" id="crowd"> Een groep mensen of een evenement</label>
+        <label><input type="checkbox" id="road"> Een snelweg, spoorlijn of weg van 80 km/u of meer</label>
+        <label><input type="checkbox" id="vlos"> De drone gaat uit het zicht</label>
+      </fieldset>
+    </section>
+
+    <section class="card" aria-labelledby="h-uitkomst" aria-live="polite">
+      <h2 id="h-uitkomst">3. Uitkomst</h2>
+      <div id="verdict" style="background:#5B6B7B"><b>Kies eerst een plek</b><span>Via je locatie, de lijst of de kaart.</span></div>
+      <ul id="reasons"></ul>
+      <div id="sun" class="small"></div>
+      <div style="display:grid;gap:6px">
+        <b style="font-size:15px">Altijd nog even zelf checken</b>
+        <ul class="small">
+          <li>Tijdelijke verboden (NOTAM), bijvoorbeeld bij evenementen of hulpdiensten: staan niet in het zonebestand. Check de <a href="https://map.godrone.nl/">GoDrone-kaart</a>.</li>
+          <li>Je RDW-exploitantnummer staat op de drone en in DJI Fly.</li>
+          <li>Niet boven mensenmenigten, drone altijd in zicht, privacy van anderen.</li>
+        </ul>
+      </div>
+      <div class="small" id="src">Hulpmiddel, geen juridisch advies. GoDrone (LVNL) blijft leidend.</div>
+    </section>
+  </div>
+</main>
+
+<script src="leaflet.js"></script>
+<script src="logic.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
